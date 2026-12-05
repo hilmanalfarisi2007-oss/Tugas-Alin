@@ -11,7 +11,11 @@ const BTN_DOWN: u8 = 1 << 1;
 const BTN_LEFT: u8 = 1 << 2;
 const BTN_RIGHT: u8 = 1 << 3;
 
-// 0 = Rumput, 1 = Dinding, 2 = Lantai Es
+// Wind Zone (tile 3): vektor gaya dorong konstan w = (WIND_X, WIND_Y) per frame.
+const WIND_X: f32 = 0.6;
+const WIND_Y: f32 = 0.0;
+
+// 0 = Rumput, 1 = Dinding, 2 = Lantai Es, 3 = Wind Zone
 const MAP: [[u8; 15]; 10] = [
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
@@ -20,8 +24,8 @@ const MAP: [[u8; 15]; 10] = [
     [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 1],
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+    [1, 0, 0, 1, 1, 0, 0, 3, 3, 3, 3, 3, 3, 3, 1],
+    [1, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 1],
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 ];
 
@@ -41,6 +45,7 @@ pub struct GameEngine {
     trainer_pos: Vec2,
     trainer_dir: Vec2,
     spotted: bool,
+    in_wind: bool,
     input_mask: u8,
 }
 
@@ -55,6 +60,7 @@ impl GameEngine {
             trainer_pos: Vec2::new(176.0, 96.0),
             trainer_dir: Vec2::new(-1.0, 0.0),
             spotted: false,
+            in_wind: false,
             input_mask: 0,
         };
         engine.render();
@@ -71,6 +77,10 @@ impl GameEngine {
 
     pub fn is_spotted(&self) -> bool {
         self.spotted
+    }
+
+    pub fn is_in_wind(&self) -> bool {
+        self.in_wind
     }
 
     pub fn get_pos_x(&self) -> f32 {
@@ -104,6 +114,12 @@ impl GameEngine {
             }
         } else {
             self.player_vel = input.normalize().scale(1.5);
+        }
+
+        // Wind Zone: v_akhir = u + w (penjumlahan vektor), diterapkan setiap frame.
+        self.in_wind = tile == 3;
+        if self.in_wind {
+            self.player_vel = self.player_vel.add(Vec2::new(WIND_X, WIND_Y));
         }
 
         let mut next = self.player_pos.add(self.player_vel);
@@ -166,9 +182,18 @@ impl GameEngine {
                 let c = match MAP[ty][tx] {
                     1 => [45, 90, 55, 255],
                     2 => [165, 225, 250, 255],
+                    3 => [90, 140, 220, 255],
                     _ => [130, 200, 100, 255],
                 };
                 self.draw_rect(tx as i32 * 16, ty as i32 * 16, 16, 16, c);
+                if MAP[ty][tx] == 3 {
+                    // Panah arah angin (searah w), digambar langsung di framebuffer
+                    let (ax, ay) = (tx as i32 * 16, ty as i32 * 16);
+                    let arrow = [225, 240, 255, 255];
+                    self.draw_rect(ax + 3, ay + 7, 8, 2, arrow);
+                    self.draw_rect(ax + 11, ay + 5, 2, 6, arrow);
+                    self.draw_rect(ax + 13, ay + 7, 1, 2, arrow);
+                }
             }
         }
         let (tx, ty) = (self.trainer_pos.x as i32, self.trainer_pos.y as i32);
