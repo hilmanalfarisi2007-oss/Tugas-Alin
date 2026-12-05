@@ -11,11 +11,12 @@ const BTN_DOWN: u8 = 1 << 1;
 const BTN_LEFT: u8 = 1 << 2;
 const BTN_RIGHT: u8 = 1 << 3;
 
-// Wind Zone (tile 3): vektor gaya dorong konstan w = (WIND_X, WIND_Y) per frame.
+// Vektor gaya dorong Zona Angin: w = (wx, wy) dalam piksel per frame.
+// Dipakai di update(): v = u + w saat pemain berada di tile 3.
 const WIND_X: f32 = 0.6;
 const WIND_Y: f32 = 0.0;
 
-// 0 = Rumput, 1 = Dinding, 2 = Lantai Es, 3 = Wind Zone
+// 0 = Rumput, 1 = Dinding, 2 = Lantai Es, 3 = Zona Angin
 const MAP: [[u8; 15]; 10] = [
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
@@ -45,6 +46,7 @@ pub struct GameEngine {
     trainer_pos: Vec2,
     trainer_dir: Vec2,
     spotted: bool,
+    spotted_count: u32,
     in_wind: bool,
     input_mask: u8,
 }
@@ -60,6 +62,7 @@ impl GameEngine {
             trainer_pos: Vec2::new(176.0, 96.0),
             trainer_dir: Vec2::new(-1.0, 0.0),
             spotted: false,
+            spotted_count: 0,
             in_wind: false,
             input_mask: 0,
         };
@@ -79,6 +82,16 @@ impl GameEngine {
         self.spotted
     }
 
+    /// Berapa kali pemain mulai terdeteksi Trainer (tidak terlihat -> terlihat).
+    pub fn get_spotted_count(&self) -> u32 {
+        self.spotted_count
+    }
+
+    /// Dipakai frontend untuk memulihkan nilai tersimpan setelah login.
+    pub fn set_spotted_count(&mut self, count: u32) {
+        self.spotted_count = count;
+    }
+
     pub fn is_in_wind(&self) -> bool {
         self.in_wind
     }
@@ -93,6 +106,7 @@ impl GameEngine {
 
     pub fn update(&mut self) {
         let mut input = Vec2::new(0.0, 0.0);
+
         if self.input_mask & BTN_UP != 0 {
             input.y -= 1.0;
         }
@@ -107,32 +121,45 @@ impl GameEngine {
         }
 
         let tile = self.tile_at(self.player_pos.x + 8.0, self.player_pos.y + 8.0);
+
         if tile == 2 {
+            // Lantai es: kecepatan berubah secara bertahap sehingga terasa licin.
             if input.norm() > 0.0 {
                 let target = input.normalize().scale(1.6);
-                self.player_vel = self.player_vel.add(target.sub(self.player_vel).scale(0.1));
+                self.player_vel = self
+                    .player_vel
+                    .add(target.sub(self.player_vel).scale(0.1));
             }
         } else {
             self.player_vel = input.normalize().scale(1.5);
         }
 
-        // Wind Zone: v_akhir = u + w (penjumlahan vektor), diterapkan setiap frame.
+        // Zona Angin (tile 3): penjumlahan vektor v = u + w setiap frame.
+        // Di luar es, u dihitung ulang setiap frame sehingga efek angin tidak menumpuk.
         self.in_wind = tile == 3;
         if self.in_wind {
             self.player_vel = self.player_vel.add(Vec2::new(WIND_X, WIND_Y));
         }
 
         let mut next = self.player_pos.add(self.player_vel);
+
         if self.hits_wall(next.x, self.player_pos.y) {
-            self.player_vel = self.player_vel.slide_along_wall(Vec2::new(1.0, 0.0));
+            self.player_vel = self
+                .player_vel
+                .slide_along_wall(Vec2::new(1.0, 0.0));
             next.x = self.player_pos.x;
         }
+
         if self.hits_wall(next.x, next.y) {
-            self.player_vel = self.player_vel.slide_along_wall(Vec2::new(0.0, 1.0));
+            self.player_vel = self
+                .player_vel
+                .slide_along_wall(Vec2::new(0.0, 1.0));
             next.y = self.player_pos.y;
         }
+
         self.player_pos = next;
 
+        let was_spotted = self.spotted;
         self.spotted = trainer_can_see(
             self.trainer_pos,
             self.trainer_dir,
@@ -140,6 +167,12 @@ impl GameEngine {
             72.0,
             60.0,
         );
+
+        // Hitung hanya saat status berubah dari tidak terlihat menjadi terlihat.
+        if self.spotted && !was_spotted {
+            self.spotted_count = self.spotted_count.saturating_add(1);
+        }
+
         self.render();
     }
 
@@ -158,6 +191,7 @@ impl GameEngine {
         let max_x = x + 13.9;
         let min_y = y + 2.0;
         let max_y = y + 13.9;
+
         self.is_solid(min_x, min_y)
             || self.is_solid(max_x, min_y)
             || self.is_solid(min_x, max_y)
@@ -168,6 +202,7 @@ impl GameEngine {
         for dy in 0..h {
             for dx in 0..w {
                 let (px, py) = (x + dx, y + dy);
+
                 if px >= 0 && px < WIDTH as i32 && py >= 0 && py < HEIGHT as i32 {
                     let idx = ((py as usize) * WIDTH + (px as usize)) * 4;
                     self.buffer[idx..idx + 4].copy_from_slice(&rgba);
@@ -176,29 +211,58 @@ impl GameEngine {
         }
     }
 
+    /// Gambar panah searah vektor angin w di pusat tile (cx, cy).
+    /// Poros mengikuti w_hat, sedangkan kepala panah dibentuk dari rotasi +/-135 derajat.
+    fn draw_wind_arrow(&mut self, cx: i32, cy: i32) {
+        let dir = Vec2::new(WIND_X, WIND_Y).normalize();
+        let tip = dir.scale(4.0);
+        let color = [200, 150, 40, 255];
+
+        // Poros panah dari -4 sampai +4 sepanjang arah vektor angin.
+        let mut dots: Vec<Vec2> = (-4..=4).map(|t| dir.scale(t as f32)).collect();
+
+        // Kepala panah: rotasi +/-135 derajat.
+        let (c, s) = (-0.7071_f32, 0.7071_f32);
+        for sign in [1.0_f32, -1.0] {
+            let sn = s * sign;
+            let head = Vec2::new(
+                dir.x * c - dir.y * sn,
+                dir.x * sn + dir.y * c,
+            );
+
+            for t in 1..=3 {
+                dots.push(tip.add(head.scale(t as f32)));
+            }
+        }
+
+        for p in dots {
+            let (x, y) = (cx + p.x.round() as i32, cy + p.y.round() as i32);
+            self.draw_rect(x, y, 2, 2, color);
+        }
+    }
+
     fn render(&mut self) {
         for ty in 0..10 {
             for tx in 0..15 {
-                let c = match MAP[ty][tx] {
+                let color = match MAP[ty][tx] {
                     1 => [45, 90, 55, 255],
                     2 => [165, 225, 250, 255],
-                    3 => [90, 140, 220, 255],
+                    3 => [240, 225, 150, 255],
                     _ => [130, 200, 100, 255],
                 };
-                self.draw_rect(tx as i32 * 16, ty as i32 * 16, 16, 16, c);
+
+                self.draw_rect(tx as i32 * 16, ty as i32 * 16, 16, 16, color);
+
                 if MAP[ty][tx] == 3 {
-                    // Panah arah angin (searah w), digambar langsung di framebuffer
-                    let (ax, ay) = (tx as i32 * 16, ty as i32 * 16);
-                    let arrow = [225, 240, 255, 255];
-                    self.draw_rect(ax + 3, ay + 7, 8, 2, arrow);
-                    self.draw_rect(ax + 11, ay + 5, 2, 6, arrow);
-                    self.draw_rect(ax + 13, ay + 7, 1, 2, arrow);
+                    self.draw_wind_arrow(tx as i32 * 16 + 8, ty as i32 * 16 + 8);
                 }
             }
         }
+
         let (tx, ty) = (self.trainer_pos.x as i32, self.trainer_pos.y as i32);
         self.draw_rect(tx + 2, ty + 2, 12, 12, [40, 80, 220, 255]);
-        // Indikator arah hadap Trainer
+
+        // Indikator arah hadap Trainer.
         let face_x = tx + 7 + (self.trainer_dir.x * 4.0) as i32;
         let face_y = ty + 7 + (self.trainer_dir.y * 4.0) as i32;
         self.draw_rect(face_x, face_y, 2, 2, [255, 235, 120, 255]);
@@ -207,6 +271,7 @@ impl GameEngine {
             self.draw_rect(tx + 6, ty - 12, 4, 8, [255, 50, 50, 255]);
             self.draw_rect(tx + 6, ty - 2, 4, 2, [255, 50, 50, 255]);
         }
+
         self.draw_rect(
             self.player_pos.x as i32 + 2,
             self.player_pos.y as i32 + 2,

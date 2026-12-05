@@ -25,8 +25,8 @@ impl Vec2 {
     }
 
     /// TUGAS 1 (Bab 3.2): Hitung hasil kali titik `u . v`.
-    pub fn dot(self, _other: Vec2) -> f32 {
-        self.x * _other.x + self.y * _other.y
+    pub fn dot(self, other: Vec2) -> f32 {
+        self.x * other.x + self.y * other.y
     }
 
     /// TUGAS 2 (Bab 3.2): Hitung norma Euclidean (panjang vektor) `||v||`.
@@ -37,12 +37,11 @@ impl Vec2 {
     /// TUGAS 3 (Bab 3.2): Normalisasi vektor (kembalikan `(0, 0)` jika normanya kurang dari `1e-6`).
     pub fn normalize(self) -> Vec2 {
         let n = self.norm();
-        if n < 1e-6{
-            Vec2:: new(0.0, 0.0)
-        }else{
+        if n < 1e-6 {
+            Vec2::new(0.0, 0.0)
+        } else {
             self.scale(1.0 / n)
         }
-
     }
 
     /// TUGAS 4 (Bab 3.3): Proyeksikan vektor `u` (`self`) secara ortogonal pada vektor `a`.
@@ -54,6 +53,7 @@ impl Vec2 {
             a.scale(self.dot(a) / aa)
         }
     }
+
     /// TUGAS 5 (Bab 3.3): Hitung kecepatan luncur dengan mengurangi komponen yang sejajar dengan vektor normal dinding.
     pub fn slide_along_wall(self, wall_normal: Vec2) -> Vec2 {
         self.sub(self.project_onto(wall_normal))
@@ -64,14 +64,37 @@ impl Vec2 {
 /// Kembalikan `true` jika jarak ke pemain tidak melebihi `range` dan sudut antara arah
 /// hadap Trainer dan arah ke pemain tidak melebihi `fov_degrees / 2`.
 pub fn trainer_can_see(
-    _trainer_pos: Vec2,
-    _trainer_dir: Vec2,
-    _player_pos: Vec2,
-    _range: f32,
-    _fov_degrees: f32,
+    trainer_pos: Vec2,
+    trainer_dir: Vec2,
+    player_pos: Vec2,
+    range: f32,
+    fov_degrees: f32,
 ) -> bool {
-    let _ = PI; // Gunakan (fov_degrees * 0.5 * PI / 180.0).cos()
-    todo!("Implementasikan deteksi jarak (Norm) dan sudut pandang (Dot Product)")
+    // d = p_player - p_trainer
+    let d = player_pos.sub(trainer_pos);
+    let dist = d.norm();
+
+    // 1. Uji jarak: di luar jangkauan -> tidak terlihat.
+    if dist > range {
+        return false;
+    }
+
+    // 2. Pemain tepat di posisi Trainer: arah d tak terdefinisi,
+    //    tetapi jelas berada dalam jangkauan.
+    if dist < 1e-6 {
+        return true;
+    }
+
+    // 3. Arah hadap nol: Trainer tidak melihat ke mana pun.
+    let facing = trainer_dir.normalize();
+    if facing.norm() < 1e-6 {
+        return false;
+    }
+
+    // 4. Uji sudut: cos(theta) = d_dir . f_dir >= cos(fov / 2)
+    let cos_theta = d.normalize().dot(facing);
+    let cos_half_fov = (fov_degrees * 0.5 * PI / 180.0).cos();
+    cos_theta >= cos_half_fov
 }
 
 // ==========================================
