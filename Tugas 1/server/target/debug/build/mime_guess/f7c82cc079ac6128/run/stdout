@@ -1,0 +1,1 @@
+cargo:rustc-env=MIME_TYPES_GENERATED_PATH=/Users/hilman/Semester 3/Aljabar Linear/Praktek/TUGAS KELOMPOK/25ti2103-alin/server/target/debug/build/mime_guess/f7c82cc079ac6128/out/mime_types_generated.rs
