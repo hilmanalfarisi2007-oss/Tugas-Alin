@@ -1,7 +1,7 @@
 use crate::linalg::Vec2;
 
 /// Matriks 2×2 dengan vektor a dan b sebagai kolom.
-pub fn determinant(_a: Vec2, _b: Vec2) -> f32 {
+pub fn determinant(a: Vec2, b: Vec2) -> f32 {
     // det([a b]) = a_x * b_y - a_y * b_x.
     a.x * b.y - a.y * b.x
 }
