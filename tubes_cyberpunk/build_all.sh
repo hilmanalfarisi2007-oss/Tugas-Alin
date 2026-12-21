@@ -4,10 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT_DIR"
 
-echo "==> [1/3] Menjalankan seluruh unit test Cargo..."
-cargo test --workspace
+MODE="${1:-run}"
 
-echo "==> [2/3] Mengompilasi 5 modul WASM (Stage 1 - Stage 5)..."
+echo "======================================================"
+echo "  NEO-JTK: PROTOCOL EIGEN — Build & Test Pipeline"
+echo "======================================================"
+
+echo "==> [1/3] Menjalankan unit test seluruh workspace..."
+cargo test --workspace --locked
+
+echo "==> [2/3] Mengompilasi 5 modul WASM (Sektor 1 s/d Sektor 5)..."
 for pair in \
   "stage1_firewall:stage1" \
   "stage2_chasm:stage2" \
@@ -17,10 +23,14 @@ for pair in \
 do
   crate="${pair%%:*}"
   out="${pair##*:}"
-  echo "   -> Building $crate -> public/pkg/$out"
-  (cd "crates/$crate" && wasm-pack build --target web --out-dir "../../public/pkg/$out")
+  echo "   -> Building crates/$crate -> public/pkg/$out"
+  wasm-pack build "crates/$crate" --target web --out-dir "../../public/pkg/$out"
 done
 
-echo "==> [3/3] Menjalankan Server Utama NEO-JTK: PROTOCOL EIGEN (http://localhost:43100)..."
-cd server
-cargo run
+if [[ "$MODE" == "--build-only" ]]; then
+  echo "==> [3/3] Mode --build-only selesai! Seluruh tes & WASM siap."
+  exit 0
+fi
+
+echo "==> [3/3] Menjalankan Server Utama di http://localhost:43100 ..."
+cargo run -p server --locked

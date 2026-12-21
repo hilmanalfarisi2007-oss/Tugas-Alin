@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEO-JTK: PROTOCOL EIGEN</title>
+  <link rel="stylesheet" href="/css/cyberpunk.css" />
+</head>
+<body>
+  <main class="cyber-card">
+    <span class="badge">25TI2103 · Cyberpunk Linear Algebra RPG</span>
+    <h1>NEO-JTK: PROTOCOL EIGEN</h1>
+    <p class="subtitle">Single Sign-On Mainframe &amp; Jaringan Portal Teleportasi 5 Sektor</p>
+
+    <section id="login-section">
+      <form id="login-form">
+        <label>
+          ID Netrunner (Username)
+          <input id="username" name="username" required autocomplete="username" placeholder="contoh: hilman-052" />
+        </label>
+        <label>
+          Kode Akses (Password)
+          <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kode akses" />
+        </label>
+        <button type="submit" id="login-btn">Hubungkan ke Mainframe</button>
+      </form>
+    </section>
+
+    <section id="hub-section" hidden>
+      <div class="hub-header">
+        <div>
+          <strong>Netrunner Aktif:</strong> <span id="active-user"></span><br />
+          <small style="color: var(--text-muted)">
+            Posisi Portal: Sektor <span id="cur-stage">1</span> · Terbuka s/d Sektor <span id="max-stage">1</span>/5
+          </small>
+        </div>
+        <button type="button" id="logout-btn" class="btn-danger">Putuskan Sesi (Logout)</button>
+      </div>
+
+      <div class="sector-grid" id="sector-list"></div>
+    </section>
+
+    <p class="status-msg" id="status-msg"></p>
+  </main>
+
+  <script type="module">
+    const SECTORS = [
+      { id: 1, title: 'Sektor 1 · Cryo-Firewall Outskirts', desc: 'Vektor 2D, Proyeksi Dinding, Lantai Cryo & Kipas Server', path: '/stages/stage1/' },
+      { id: 2, title: 'Sektor 2 · Data Chasm (Jembatan Sinyal)', desc: 'Basis R², Bebas Linear & Determinan Aturan Cramer', path: '/stages/stage2/' },
+      { id: 3, title: 'Sektor 3 · Mainframe Plaza', desc: 'Duel AI Rantai Markov, Rogue Drone & Iklim Kubah', path: '/stages/stage3/' },
+      { id: 4, title: 'Sektor 4 · Underground Server Vault (B1–B4)', desc: 'Invers Gauss-Jordan, Kalibrasi SPL, Cross Product & Rank', path: '/stages/stage4/' },
+      { id: 5, title: 'Sektor 5 · Core Citadel (Puncak Eigen-AI)', desc: 'Gram-Schmidt, Laser Transformasi Linear & Boss Eigen', path: '/stages/stage5/' },
+    ];
+
+    const el = (id) => document.getElementById(id);
+    const statusMsg = el('status-msg');
+
+    async function api(url, body) {
+      const res = await fetch(url, body ? {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      } : {});
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      return res.headers.get('content-type')?.includes('application/json') ? res.json() : null;
+    }
+
+    function renderHub(session) {
+      el('login-section').hidden = true;
+      el('hub-section').hidden = false;
+      el('active-user').textContent = session.username;
+      el('cur-stage').textContent = session.state.current_stage;
+      el('max-stage').textContent = session.state.unlocked_stage;
+
+      const list = el('sector-list');
+      list.replaceChildren(...SECTORS.map((s) => {
+        const unlocked = s.id <= session.state.unlocked_stage;
+        const row = document.createElement('div');
+        row.className = `sector-row${s.id === session.state.current_stage ? ' active' : ''}`;
+
+        const info = document.createElement('div');
+        info.innerHTML = `<strong>${s.title}</strong><br><small style="color:var(--text-muted)">${s.desc}</small>`;
+
+        const btn = document.createElement('button');
+        btn.disabled = !unlocked;
+        btn.textContent = unlocked
+          ? (s.id === session.state.current_stage ? 'Sektor Aktif (Teleport)' : 'Teleport')
+          : 'Terkunci';
+        btn.addEventListener('click', async () => {
+          try {
+            statusMsg.textContent = '';
+            const state = await api('/api/teleport', { target_stage: s.id, unlock_target: false });
+            renderHub({ username: session.username, state });
+            statusMsg.style.color = 'var(--neon-cyan)';
+            statusMsg.textContent = `Teleport berhasil ke ${s.title}.`;
+          } catch (e) {
+            statusMsg.style.color = 'var(--neon-magenta)';
+            statusMsg.textContent = e.message;
+          }
+        });
+
+        row.append(info, btn);
+        return row;
+      }));
+    }
+
+    // Cek sesi Single Sign-On otomatis saat halaman dibuka
+    api('/api/session')
+      .then((session) => renderHub(session))
+      .catch(() => {
+        el('login-section').hidden = false;
+        el('hub-section').hidden = true;
+      });
+
+    el('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      statusMsg.textContent = '';
+      el('login-btn').disabled = true;
+      try {
+        const session = await api('/api/login', {
+          username: el('username').value,
+          password: el('password').value,
+        });
+        el('login-form').reset();
+        renderHub(session);
+      } catch (err) {
+        statusMsg.style.color = 'var(--neon-magenta)';
+        statusMsg.textContent = err.message;
+      } finally {
+        el('login-btn').disabled = false;
+      }
+    });
+
+    el('logout-btn').addEventListener('click', async () => {
+      await api('/api/logout', {});
+      el('hub-section').hidden = true;
+      el('login-section').hidden = false;
+      statusMsg.style.color = 'var(--neon-cyan)';
+      statusMsg.textContent = 'Sesi diputuskan dari mainframe.';
+    });
+  </script>
+</body>
+</html>
