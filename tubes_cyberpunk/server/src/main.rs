@@ -22,7 +22,7 @@ use std::{
 };
 use teleport::{load_teleport_progress, teleport_handler, TeleportProgress};
 use tokio::sync::Semaphore;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 pub const SESSION_COOKIE: &str = "neo_jtk_protocol_eigen_session";
 const SESSION_TTL_SECS: i64 = 12 * 60 * 60; // 12 jam Single Sign-On
@@ -109,11 +109,14 @@ pub fn migrate_schema(conn: &mut Connection) -> rusqlite::Result<()> {
 
 pub fn build_router(state: Arc<AppState>, public_dir: &Path) -> Router {
     Router::new()
-        .route("/api/login", post(login_or_register))
+        .route("/api/register", post(register_account))
+        .route("/api/login", post(login_account))
         .route("/api/logout", post(logout))
         .route("/api/session", get(current_session))
         .route("/api/sectors", get(sectors_manifest))
         .route("/api/teleport", post(teleport_handler))
+        .route_service("/login", ServeFile::new(public_dir.join("login.html")))
+        .route_service("/register", ServeFile::new(public_dir.join("register.html")))
         .fallback_service(ServeDir::new(public_dir))
         .with_state(state)
 }
@@ -222,50 +225,12 @@ fn find_user(conn: &Connection, username: &str) -> rusqlite::Result<Option<(i64,
     .optional()
 }
 
-fn authenticate_and_issue_session(
-    db: &Mutex<Connection>,
-    req: Credentials,
+fn create_session_for_user(
+    conn: &mut Connection,
+    user_id: i64,
+    username: String,
     previous_token: Option<String>,
 ) -> Result<(String, SessionResponse), ApiError> {
-    let username = req.username.trim().to_string();
-    let existing = {
-        let conn = lock(db)?;
-        find_user(&conn, &username).map_err(internal_error)?
-    };
-
-    let (user_id, stored_hash) = match existing {
-        Some(user) => user,
-        None => {
-            let salt = SaltString::generate(&mut OsRng);
-            let hash = Argon2::default()
-                .hash_password(req.password.as_bytes(), &salt)
-                .map_err(internal_error)?
-                .to_string();
-            let conn = lock(db)?;
-            conn.execute(
-                "INSERT INTO users (username, password_hash) VALUES (?1, ?2)
-                 ON CONFLICT (username) DO NOTHING",
-                params![username, hash],
-            )
-            .map_err(internal_error)?;
-            find_user(&conn, &username)
-                .map_err(internal_error)?
-                .ok_or_else(|| internal_error("Akun gagal dimuat setelah registrasi"))?
-        }
-    };
-
-    let parsed_hash = PasswordHash::new(&stored_hash).map_err(internal_error)?;
-    match Argon2::default().verify_password(req.password.as_bytes(), &parsed_hash) {
-        Ok(()) => (),
-        Err(PasswordError::Password) => {
-            return Err(api_error(
-                StatusCode::UNAUTHORIZED,
-                "Kata sandi untuk ID Netrunner ini salah.",
-            ));
-        }
-        Err(err) => return Err(internal_error(err)),
-    }
-
     let mut random = [0u8; 32];
     OsRng.try_fill_bytes(&mut random).map_err(internal_error)?;
     let token = SaltString::encode_b64(&random)
@@ -274,7 +239,6 @@ fn authenticate_and_issue_session(
     let now = unix_now();
     let expires_at = now + SESSION_TTL_SECS;
 
-    let mut conn = lock(db)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(internal_error)?;
@@ -307,32 +271,86 @@ fn authenticate_and_issue_session(
     ))
 }
 
-async fn login_or_register(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Json(req): Json<Credentials>,
-) -> Result<(HeaderMap, Json<SessionResponse>), ApiError> {
-    if req.username.trim().is_empty() || req.password.is_empty() {
+fn register_and_issue_session(
+    db: &Mutex<Connection>,
+    req: Credentials,
+    previous_token: Option<String>,
+) -> Result<(String, SessionResponse), ApiError> {
+    let username = req.username.trim().to_string();
+    {
+        let conn = lock(db)?;
+        if find_user(&conn, &username).map_err(internal_error)?.is_some() {
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "ID Netrunner sudah terdaftar. Silakan gunakan menu Login.",
+            ));
+        }
+    }
+
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = Argon2::default()
+        .hash_password(req.password.as_bytes(), &salt)
+        .map_err(internal_error)?
+        .to_string();
+
+    let mut conn = lock(db)?;
+    let inserted = conn
+        .execute(
+            "INSERT INTO users (username, password_hash) VALUES (?1, ?2)
+             ON CONFLICT (username) DO NOTHING",
+            params![username, hash],
+        )
+        .map_err(internal_error)?;
+
+    if inserted == 0 {
         return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            "ID Netrunner dan kode akses (password) wajib diisi.",
+            StatusCode::CONFLICT,
+            "ID Netrunner sudah terdaftar. Silakan gunakan menu Login.",
         ));
     }
 
-    let prev_token = session_token(&headers).map(str::to_owned);
-    let auth_state = Arc::clone(&state);
-    let (token, response) = tokio::task::spawn_blocking(move || {
-        let _permit = auth_state.auth_slots.try_acquire().map_err(|_| {
-            api_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Mainframe sedang penuh. Coba login sesaat lagi.",
-            )
-        })?;
-        authenticate_and_issue_session(&auth_state.db, req, prev_token)
-    })
-    .await
-    .map_err(internal_error)??;
+    let (user_id, _) = find_user(&conn, &username)
+        .map_err(internal_error)?
+        .ok_or_else(|| internal_error("Akun gagal dimuat setelah registrasi"))?;
 
+    create_session_for_user(&mut conn, user_id, username, previous_token)
+}
+
+fn login_and_issue_session(
+    db: &Mutex<Connection>,
+    req: Credentials,
+    previous_token: Option<String>,
+) -> Result<(String, SessionResponse), ApiError> {
+    let username = req.username.trim().to_string();
+    let (user_id, stored_hash) = {
+        let conn = lock(db)?;
+        find_user(&conn, &username)
+            .map_err(internal_error)?
+            .ok_or_else(|| {
+                api_error(
+                    StatusCode::UNAUTHORIZED,
+                    "ID Netrunner belum terdaftar. Silakan daftarkan akun terlebih dahulu.",
+                )
+            })?
+    };
+
+    let parsed_hash = PasswordHash::new(&stored_hash).map_err(internal_error)?;
+    match Argon2::default().verify_password(req.password.as_bytes(), &parsed_hash) {
+        Ok(()) => (),
+        Err(PasswordError::Password) => {
+            return Err(api_error(
+                StatusCode::UNAUTHORIZED,
+                "Kode akses (password) salah.",
+            ));
+        }
+        Err(err) => return Err(internal_error(err)),
+    }
+
+    let mut conn = lock(db)?;
+    create_session_for_user(&mut conn, user_id, username, previous_token)
+}
+
+fn build_session_cookie_headers(token: &str) -> Result<HeaderMap, ApiError> {
     let cookie = format!(
         "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL_SECS}"
     );
@@ -342,8 +360,63 @@ async fn login_or_register(
         HeaderValue::from_str(&cookie).map_err(internal_error)?,
     );
     response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response_headers)
+}
 
-    Ok((response_headers, Json(response)))
+fn validate_credentials(req: &Credentials) -> Result<(), ApiError> {
+    if req.username.trim().is_empty() || req.password.is_empty() {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "ID Netrunner dan kode akses (password) wajib diisi.",
+        ));
+    }
+    Ok(())
+}
+
+async fn register_account(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<Credentials>,
+) -> Result<(HeaderMap, Json<SessionResponse>), ApiError> {
+    validate_credentials(&req)?;
+    let prev_token = session_token(&headers).map(str::to_owned);
+    let auth_state = Arc::clone(&state);
+    let (token, response) = tokio::task::spawn_blocking(move || {
+        let _permit = auth_state.auth_slots.try_acquire().map_err(|_| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Mainframe sedang penuh. Coba sesaat lagi.",
+            )
+        })?;
+        register_and_issue_session(&auth_state.db, req, prev_token)
+    })
+    .await
+    .map_err(internal_error)??;
+
+    Ok((build_session_cookie_headers(&token)?, Json(response)))
+}
+
+async fn login_account(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<Credentials>,
+) -> Result<(HeaderMap, Json<SessionResponse>), ApiError> {
+    validate_credentials(&req)?;
+    let prev_token = session_token(&headers).map(str::to_owned);
+    let auth_state = Arc::clone(&state);
+    let (token, response) = tokio::task::spawn_blocking(move || {
+        let _permit = auth_state.auth_slots.try_acquire().map_err(|_| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Mainframe sedang penuh. Coba login sesaat lagi.",
+            )
+        })?;
+        login_and_issue_session(&auth_state.db, req, prev_token)
+    })
+    .await
+    .map_err(internal_error)??;
+
+    Ok((build_session_cookie_headers(&token)?, Json(response)))
 }
 
 async fn current_session(
@@ -414,20 +487,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn single_sign_on_register_login_session_and_logout() {
+    async fn must_register_before_login_and_sso_lifecycle_works() {
         let state = test_state();
 
-        // Belum login -> 401
-        assert_eq!(
-            current_session(State(state.clone()), HeaderMap::new())
-                .await
-                .unwrap_err()
-                .0,
-            StatusCode::UNAUTHORIZED
-        );
+        // 1. Login dengan akun yang belum terdaftar -> WAJIB DITOLAK (401)
+        let unregistered_err = login_account(
+            State(state.clone()),
+            HeaderMap::new(),
+            Json(Credentials {
+                username: "netrunner-052".into(),
+                password: "Cyber-Eigen-2026!".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(unregistered_err.0, StatusCode::UNAUTHORIZED);
+        assert!(unregistered_err.1.error.contains("belum terdaftar"));
 
-        // Login pertama otomatis registrasi akun baru pada Stage 1
-        let (set_headers, body) = login_or_register(
+        // 2. Daftarkan akun baru -> Berhasil (200) & mulai di Stage 1
+        let (reg_headers, body) = register_account(
             State(state.clone()),
             HeaderMap::new(),
             Json(Credentials {
@@ -437,7 +515,6 @@ mod tests {
         )
         .await
         .unwrap();
-
         assert_eq!(body.0.username, "netrunner-052");
         assert_eq!(
             body.0.state,
@@ -447,9 +524,35 @@ mod tests {
             }
         );
 
-        // Password salah harus ditolak (401)
+        // 3. Daftar ulang dengan username yang sama -> Ditolak (409 Conflict)
+        let dup_err = register_account(
+            State(state.clone()),
+            HeaderMap::new(),
+            Json(Credentials {
+                username: "netrunner-052".into(),
+                password: "Another-Password!".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(dup_err.0, StatusCode::CONFLICT);
+
+        // 4. Logout sesi registrasi
+        let auth_headers = cookie_header(&reg_headers);
+        let _ = logout(State(state.clone()), auth_headers.clone())
+            .await
+            .unwrap();
         assert_eq!(
-            login_or_register(
+            current_session(State(state.clone()), auth_headers)
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+
+        // 5. Login dengan password salah -> Ditolak (401)
+        assert_eq!(
+            login_account(
                 State(state.clone()),
                 HeaderMap::new(),
                 Json(Credentials {
@@ -463,30 +566,29 @@ mod tests {
             StatusCode::UNAUTHORIZED
         );
 
-        // Cookie SSO otomatis mengenali sesi aktif di endpoint /api/session
-        let auth_headers = cookie_header(&set_headers);
-        let (_, session_info) = current_session(State(state.clone()), auth_headers.clone())
+        // 6. Login dengan akun terdaftar & password benar -> Berhasil (200)
+        let (login_headers, login_body) = login_account(
+            State(state.clone()),
+            HeaderMap::new(),
+            Json(Credentials {
+                username: "netrunner-052".into(),
+                password: "Cyber-Eigen-2026!".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(login_body.0.username, "netrunner-052");
+
+        let (_, session_info) = current_session(State(state), cookie_header(&login_headers))
             .await
             .unwrap();
         assert_eq!(session_info.0.username, "netrunner-052");
-
-        // Logout menghapus sesi dari SQLite sehingga cookie lama tidak berlaku lagi
-        let _ = logout(State(state.clone()), auth_headers.clone())
-            .await
-            .unwrap();
-        assert_eq!(
-            current_session(State(state), auth_headers)
-                .await
-                .unwrap_err()
-                .0,
-            StatusCode::UNAUTHORIZED
-        );
     }
 
     #[tokio::test]
     async fn teleport_unlocks_sequentially_and_blocks_locked_sectors() {
         let state = test_state();
-        let (set_headers, _) = login_or_register(
+        let (set_headers, _) = register_account(
             State(state.clone()),
             HeaderMap::new(),
             Json(Credentials {
@@ -498,7 +600,6 @@ mod tests {
         .unwrap();
         let user = session_user(&state, &cookie_header(&set_headers)).unwrap();
 
-        // Tidak boleh loncat langsung ke Sektor 3 saat baru di Sektor 1
         assert_eq!(
             apply_teleport(
                 &state,
@@ -513,7 +614,6 @@ mod tests {
             StatusCode::CONFLICT
         );
 
-        // Masuk portal keluar Sektor 1 -> membuka Sektor 2
         let p2 = apply_teleport(
             &state,
             user.user_id,
@@ -531,7 +631,6 @@ mod tests {
             }
         );
 
-        // Bisa teleport balik ke Sektor 1 tanpa mengunci ulang Sektor 2
         let p1 = apply_teleport(
             &state,
             user.user_id,

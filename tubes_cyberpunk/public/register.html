@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daftar Akun · NEO-JTK: PROTOCOL EIGEN</title>
+  <link rel="stylesheet" href="/css/cyberpunk.css?v=3" />
+</head>
+<body>
+  <main class="cyber-card">
+    <span class="badge">25TI2103 · Registrasi Identitas Baru</span>
+    <h1>NEO-JTK: PROTOCOL EIGEN</h1>
+    <hr class="cyber-divider" />
+    <h2 class="page-heading">&gt;_ DAFTARKAN AKUN NETRUNNER</h2>
+    <p class="subtitle">Buat identitas baru sebelum mengakses jaringan portal 5 sektor</p>
+
+    <form id="register-form">
+      <div id="error-banner" class="error-banner" hidden></div>
+
+      <div class="field">
+        <label for="username">Buat ID Netrunner (Username)</label>
+        <input id="username" name="username" required autofocus autocomplete="username" placeholder="contoh: hilman-052" />
+        <p class="field-hint">Gunakan huruf, angka, atau tanda hubung.</p>
+      </div>
+
+      <div class="password-grid">
+        <div class="field">
+          <label for="password">Kode Akses</label>
+          <input id="password" name="password" type="password" required minlength="4" autocomplete="new-password" placeholder="Min. 4 karakter" />
+        </div>
+        <div class="field">
+          <label for="confirm">Konfirmasi Kode</label>
+          <input id="confirm" name="confirm" type="password" required minlength="4" autocomplete="new-password" placeholder="Ulangi kode" />
+        </div>
+      </div>
+
+      <label class="show-pass-row">
+        <input type="checkbox" id="show-pass" />
+        <span>Tampilkan kode akses</span>
+      </label>
+
+      <div class="auth-actions">
+        <a class="cyber-link" href="/login">&larr; Sudah Punya Akun</a>
+        <button type="submit" id="register-btn">Daftarkan Akun &rarr;</button>
+      </div>
+    </form>
+  </main>
+
+  <script type="module">
+    const el = (id) => document.getElementById(id);
+    const errBox = el('error-banner');
+
+    fetch('/api/session').then((res) => {
+      if (res.ok) window.location.replace('/');
+    }).catch(() => {});
+
+    el('show-pass').addEventListener('change', (e) => {
+      const type = e.target.checked ? 'text' : 'password';
+      el('password').type = type;
+      el('confirm').type = type;
+    });
+
+    el('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errBox.hidden = true;
+      const username = el('username').value.trim();
+      const password = el('password').value;
+      const confirm = el('confirm').value;
+
+      if (password !== confirm) {
+        errBox.textContent = 'Kode akses dan konfirmasi tidak cocok. Periksa kembali.';
+        errBox.hidden = false;
+        return;
+      }
+
+      el('register-btn').disabled = true;
+      try {
+        const res = await fetch('/api/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        window.location.replace('/');
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      } finally {
+        el('register-btn').disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

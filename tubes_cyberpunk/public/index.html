@@ -3,43 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NEO-JTK: PROTOCOL EIGEN</title>
-  <link rel="stylesheet" href="/css/cyberpunk.css" />
+  <title>Mainframe Hub · NEO-JTK: PROTOCOL EIGEN</title>
+  <link rel="stylesheet" href="/css/cyberpunk.css?v=3" />
 </head>
 <body>
-  <main class="cyber-card">
+  <main class="cyber-card hub-wide" id="hub-card" hidden>
     <span class="badge">25TI2103 · Cyberpunk Linear Algebra RPG</span>
     <h1>NEO-JTK: PROTOCOL EIGEN</h1>
-    <p class="subtitle">Single Sign-On Mainframe &amp; Jaringan Portal Teleportasi 5 Sektor</p>
+    <p class="subtitle">Jaringan Portal Teleportasi 5 Sektor Mainframe</p>
 
-    <section id="login-section">
-      <form id="login-form">
-        <label>
-          ID Netrunner (Username)
-          <input id="username" name="username" required autocomplete="username" placeholder="contoh: hilman-052" />
-        </label>
-        <label>
-          Kode Akses (Password)
-          <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kode akses" />
-        </label>
-        <button type="submit" id="login-btn">Hubungkan ke Mainframe</button>
-      </form>
-    </section>
-
-    <section id="hub-section" hidden>
-      <div class="hub-header">
-        <div>
-          <strong>Netrunner Aktif:</strong> <span id="active-user"></span><br />
-          <small style="color: var(--text-muted)">
-            Posisi Portal: Sektor <span id="cur-stage">1</span> · Terbuka s/d Sektor <span id="max-stage">1</span>/5
-          </small>
-        </div>
-        <button type="button" id="logout-btn" class="btn-danger">Putuskan Sesi (Logout)</button>
+    <div class="hub-header">
+      <div>
+        <strong>Netrunner Aktif:</strong> <span id="active-user"></span><br />
+        <small style="color: var(--text-muted)">
+          Posisi Portal: Sektor <span id="cur-stage">1</span> · Terbuka s/d Sektor <span id="max-stage">1</span>/5
+        </small>
       </div>
+      <button type="button" id="logout-btn" class="btn-danger">Keluar (Logout)</button>
+    </div>
 
-      <div class="sector-grid" id="sector-list"></div>
-    </section>
-
+    <div class="sector-grid" id="sector-list"></div>
     <p class="status-msg" id="status-msg"></p>
   </main>
 
@@ -69,8 +52,7 @@
     }
 
     function renderHub(session) {
-      el('login-section').hidden = true;
-      el('hub-section').hidden = false;
+      el('hub-card').hidden = false;
       el('active-user').textContent = session.username;
       el('cur-stage').textContent = session.state.current_stage;
       el('max-stage').textContent = session.state.unlocked_stage;
@@ -85,6 +67,7 @@
         info.innerHTML = `<strong>${s.title}</strong><br><small style="color:var(--text-muted)">${s.desc}</small>`;
 
         const btn = document.createElement('button');
+        btn.className = 'btn-outline';
         btn.disabled = !unlocked;
         btn.textContent = unlocked
           ? (s.id === session.state.current_stage ? 'Sektor Aktif (Teleport)' : 'Teleport')
@@ -107,39 +90,16 @@
       }));
     }
 
-    // Cek sesi Single Sign-On otomatis saat halaman dibuka
+    // Wajib punya sesi login; jika belum login, lempar ke halaman /login terpisah
     api('/api/session')
       .then((session) => renderHub(session))
       .catch(() => {
-        el('login-section').hidden = false;
-        el('hub-section').hidden = true;
+        window.location.replace('/login');
       });
-
-    el('login-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      statusMsg.textContent = '';
-      el('login-btn').disabled = true;
-      try {
-        const session = await api('/api/login', {
-          username: el('username').value,
-          password: el('password').value,
-        });
-        el('login-form').reset();
-        renderHub(session);
-      } catch (err) {
-        statusMsg.style.color = 'var(--neon-magenta)';
-        statusMsg.textContent = err.message;
-      } finally {
-        el('login-btn').disabled = false;
-      }
-    });
 
     el('logout-btn').addEventListener('click', async () => {
       await api('/api/logout', {});
-      el('hub-section').hidden = true;
-      el('login-section').hidden = false;
-      statusMsg.style.color = 'var(--neon-cyan)';
-      statusMsg.textContent = 'Sesi diputuskan dari mainframe.';
+      window.location.replace('/login');
     });
   </script>
 </body>

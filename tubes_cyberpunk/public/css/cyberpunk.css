@@ -1,12 +1,12 @@
 :root {
   --bg-dark: #060913;
-  --panel-bg: rgba(12, 18, 34, 0.9);
+  --panel-bg: rgba(12, 18, 34, 0.92);
   --neon-cyan: #00f0ff;
   --neon-magenta: #ff2a85;
   --neon-lime: #39ff14;
   --text-main: #e2f1ff;
   --text-muted: #7e95b8;
-  --border-cyan: rgba(0, 240, 255, 0.35);
+  --border-cyan: rgba(0, 240, 255, 0.38);
 }
 
 * {
@@ -19,9 +19,10 @@ body {
   font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
   background-color: var(--bg-dark);
   background-image:
+    radial-gradient(circle at 50% 0%, rgba(0, 240, 255, 0.1), transparent 55%),
     linear-gradient(rgba(0, 240, 255, 0.05) 1px, transparent 1px),
     linear-gradient(90deg, rgba(0, 240, 255, 0.05) 1px, transparent 1px);
-  background-size: 28px 28px;
+  background-size: 100% 100%, 28px 28px, 28px 28px;
   color: var(--text-main);
   display: flex;
   justify-content: center;
@@ -31,76 +32,199 @@ body {
 
 .cyber-card {
   width: 100%;
-  max-width: 760px;
+  max-width: 520px;
   background: var(--panel-bg);
   border: 1px solid var(--border-cyan);
   border-radius: 10px;
-  padding: 28px;
-  box-shadow: 0 0 28px rgba(0, 240, 255, 0.14);
+  padding: 32px 30px;
+  box-shadow:
+    0 0 30px rgba(0, 240, 255, 0.16),
+    inset 0 0 18px rgba(0, 240, 255, 0.04);
+  position: relative;
+}
+
+.cyber-card.hub-wide {
+  max-width: 780px;
 }
 
 .badge {
   display: inline-block;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--neon-cyan);
   border: 1px solid var(--border-cyan);
+  background: rgba(0, 240, 255, 0.07);
   padding: 4px 10px;
   border-radius: 4px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 h1 {
   margin: 0 0 6px;
-  font-size: 1.7rem;
+  font-size: 1.6rem;
   color: var(--neon-cyan);
-  text-shadow: 0 0 12px rgba(0, 240, 255, 0.45);
+  text-shadow: 0 0 14px rgba(0, 240, 255, 0.5);
+  letter-spacing: 0.03em;
+}
+
+.page-heading {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+  color: var(--text-main);
 }
 
 .subtitle {
   margin: 0 0 22px;
   color: var(--text-muted);
-  font-size: 0.9rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.cyber-divider {
+  height: 1px;
+  background: linear-gradient(90deg, var(--neon-cyan), rgba(0, 240, 255, 0.08));
+  margin: 14px 0 20px;
+  border: none;
 }
 
 form {
   display: grid;
-  gap: 14px;
+  gap: 15px;
 }
 
-label {
+.field {
   display: grid;
   gap: 6px;
-  font-size: 0.85rem;
-  color: var(--text-muted);
 }
 
-input {
+.field label {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+.field input {
+  width: 100%;
   background: #050811;
   border: 1px solid var(--border-cyan);
   border-radius: 6px;
-  padding: 10px 12px;
+  padding: 11px 13px;
   color: var(--text-main);
   font-family: inherit;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-input:focus {
+.field input:focus {
   outline: none;
   border-color: var(--neon-cyan);
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.32);
+}
+
+.field-hint {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.password-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .password-grid {
+    grid-template-columns: 1fr;
+  }
+  .cyber-card {
+    padding: 24px 20px;
+  }
+}
+
+.show-pass-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  width: fit-content;
+}
+
+.show-pass-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--neon-cyan);
+  cursor: pointer;
+}
+
+.error-banner {
+  font-size: 0.83rem;
+  color: #ff6b9d;
+  background: rgba(255, 42, 133, 0.12);
+  border: 1px solid rgba(255, 42, 133, 0.45);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.info-banner {
+  font-size: 0.83rem;
+  color: var(--neon-lime);
+  background: rgba(57, 255, 20, 0.09);
+  border: 1px solid rgba(57, 255, 20, 0.35);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.error-banner[hidden],
+.info-banner[hidden] {
+  display: none;
+}
+
+.auth-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(0, 240, 255, 0.16);
+}
+
+a.cyber-link {
+  display: inline-block;
+  text-decoration: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--neon-cyan);
+  border: 1px solid rgba(0, 240, 255, 0.32);
+  background: rgba(0, 240, 255, 0.06);
+  padding: 9px 14px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+a.cyber-link:hover {
+  border-color: var(--neon-lime);
+  color: var(--neon-lime);
+  background: rgba(57, 255, 20, 0.1);
+  box-shadow: 0 0 12px rgba(57, 255, 20, 0.25);
 }
 
 button {
   cursor: pointer;
   font-family: inherit;
   font-weight: 700;
+  font-size: 0.88rem;
   letter-spacing: 0.05em;
-  padding: 11px 16px;
+  padding: 10px 20px;
   border-radius: 6px;
   border: 1px solid var(--neon-cyan);
-  background: rgba(0, 240, 255, 0.14);
+  background: rgba(0, 240, 255, 0.16);
   color: var(--neon-cyan);
   transition: all 0.15s ease;
 }
@@ -108,7 +232,7 @@ button {
 button:hover:not(:disabled) {
   background: var(--neon-cyan);
   color: #040812;
-  box-shadow: 0 0 14px rgba(0, 240, 255, 0.55);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.6);
 }
 
 button:disabled {
