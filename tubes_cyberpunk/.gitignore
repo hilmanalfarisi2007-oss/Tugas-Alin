@@ -1,0 +1,7 @@
+/target/
+/crates/*/target/
+/server/target/
+/public/pkg/*/
+/server/game.db*
+.DS_Store
+~$*

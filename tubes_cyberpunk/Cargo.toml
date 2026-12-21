@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/stage1_firewall",
+    "crates/stage2_chasm",
+    "crates/stage3_plaza",
+    "crates/stage4_vault",
+    "crates/stage5_citadel",
+    "server",
+]
